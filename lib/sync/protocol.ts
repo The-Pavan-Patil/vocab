@@ -63,12 +63,14 @@ export type SyncResponse = {
   oldestVersion: string;
 };
 
+// The null character, and halves of two-part characters: with the u flag a
+// whole pair, such as 𠮟, is one character outside this range.
+const BROKEN = /[\u0000\uD800-\uDFFF]/u;
+
 /** Trimmed, without characters the database refuses; a blank is null. */
 export function cleanText(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  // The null character, and halves of two-part characters: with the u flag a
-  // whole pair, such as 𠮟, is one character outside this range.
-  return value.replace(/[\u0000\uD800-\uDFFF]/gu, "").trim() || null;
+  return value.replace(new RegExp(BROKEN, "gu"), "").trim() || null;
 }
 
 const DECKS: Record<DeckId, "word" | "kanji"> = {
@@ -127,10 +129,17 @@ const WORD_FIELDS = Object.keys(FIELDS) as WordField[];
 
 // An edit's old kanji choices are what the account holds, rows saved before choices were
 // checked included, and the database compares the two: any list of text, left as it is.
+// A broken character is refused, not cleaned: the account can't hold one, and the database
+// can't read it, so the change would be sent again for ever.
 function oldSelection(value: unknown): string[] | null {
   if (value === null) return null;
-  if (Array.isArray(value) && value.every((entry) => typeof entry === "string")) return value;
-  throw new Refusal("kanji_selection is not a list of text.");
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) {
+    throw new Refusal("kanji_selection is not a list of text.");
+  }
+  if (value.some((entry) => BROKEN.test(entry))) {
+    throw new Refusal("The old kanji choices have a broken character.");
+  }
+  return value;
 }
 
 const END_OF_9999 = Date.parse("9999-12-31T23:59:59.999Z");

@@ -166,6 +166,17 @@ test("changed since looks back two minutes further than asked", async () => {
   assert.deepEqual(ids(page.words), [uuid(1)]);
 });
 
+test("rows that differ only in their microseconds keep the database's order", async () => {
+  const at = (micros: string) => `2026-12-01T09:30:00.123${micros}+00:00`;
+  const { supabase } = fakeDb({
+    vocab: [...Array.from({ length: 499 }, (_, i) => word(100 + i, "2026-12-01T09:00:00+00:00")), word(9, at("001"))],
+    // Later than word 9 within the same millisecond, with an id that sorts before it.
+    kanji_cards: [card(1, 100, { changed_at: at("999") })],
+  });
+  const { pages } = await round(supabase, null);
+  assert.equal(pages.flatMap((p) => [...p.words, ...p.cards]).length, 501);
+});
+
 test("another account's rows never come", async () => {
   const { supabase } = fakeDb({ vocab: [{ ...word(1), user_id: "u2" }] });
   const page = await changesSince(supabase, "u1", null, [uuid(1)]);
@@ -233,6 +244,18 @@ test("a cursor that can't be read starts from the beginning", async () => {
   for (const cursor of ["x", "null", '{"since":1}', '{"since":null,"upTo":null,"after":{"at":"),id.gt.","id":"x"}}']) {
     const page = await changesSince(supabase, "u1", cursor, []);
     assert.deepEqual(ids(page.words), [uuid(1)], cursor);
+  }
+});
+
+test("after a cursor that can't be read, earlier deletions and cards turned off still come", async () => {
+  const { supabase } = fakeDb({
+    vocab: [word(1)],
+    kanji_cards: [card(2, 1, { active: false })],
+    deleted_words: [gone(4)],
+  });
+  for (const cursor of ["x", '{"since":1}']) {
+    const page = await changesSince(supabase, "u1", cursor, []);
+    assert.deepEqual([ids(page.cards), page.deletedWordIds], [[uuid(2)], [uuid(4)]], cursor);
   }
 });
 

@@ -100,7 +100,7 @@ revoke all on function public.sync_add_word(uuid, timestamptz, jsonb), public.sy
 grant execute on function public.sync_add_word(uuid, timestamptz, jsonb), public.sync_edit_word(uuid, timestamptz, jsonb), public.trim_word(text), public.clean_fields(jsonb) to authenticated;
 
 -- A grade counts even if kanji study was turned off meanwhile (SYNC-9). The function is 0009's,
--- without its study_as_kanji check.
+-- without its study_as_kanji check, and with PT409 for a card reviewed elsewhere.
 create or replace function public.commit_vocab_review(
   p_vocab_id uuid,
   p_mode text,
@@ -174,8 +174,8 @@ begin
     else card.last_reviewed_at
   end;
   if current_last_reviewed_at is distinct from p_expected_last_reviewed_at then
-    raise exception 'This card was reviewed elsewhere. Refresh and try again.'
-      using errcode = '40001';
+    -- PT409 (HTTP 409), not 40001: with 40001, two grades of one card at the same moment took too long.
+    raise sqlstate 'PT409' using message = 'This card was reviewed elsewhere. Refresh and try again.';
   end if;
 
   if p_apply_schedule and p_mode = 'kanji' then
@@ -218,7 +218,8 @@ $$;
 revoke all on function public.commit_vocab_review(uuid, text, timestamptz, boolean, real, real, integer, integer, text, timestamptz, timestamptz, text, real, real, real, real, timestamptz, uuid) from public, anon;
 grant execute on function public.commit_vocab_review(uuid, text, timestamptz, boolean, real, real, integer, integer, text, timestamptz, timestamptz, text, real, real, real, real, timestamptz, uuid) to authenticated;
 
--- The same for a kanji card that is no longer active. The function is 0012's, without "and active".
+-- The same for a kanji card that is no longer active. The function is 0012's, without "and active",
+-- and with PT409 for a card reviewed elsewhere.
 create or replace function public.commit_kanji_card_review(
   p_card_id uuid,
   p_expected_last_reviewed_at timestamptz,
@@ -296,8 +297,8 @@ begin
     else card.last_reviewed_at
   end;
   if current_last_reviewed_at is distinct from p_expected_last_reviewed_at then
-    raise exception 'This card was reviewed elsewhere. Refresh and try again.'
-      using errcode = '40001';
+    -- PT409 (HTTP 409), not 40001: with 40001, two grades of one card at the same moment took too long.
+    raise sqlstate 'PT409' using message = 'This card was reviewed elsewhere. Refresh and try again.';
   end if;
 
   if p_apply_schedule and p_deck = 'all' then
