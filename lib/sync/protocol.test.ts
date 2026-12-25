@@ -137,6 +137,10 @@ test("so is every other value the database would fail on", () => {
     { ...edit, fields: { tips: "x" } },
     { ...edit, fields: { tips: { from: null, to: 1 } } },
     { ...edit, fields: { study_as_kanji: { from: null, to: true } } },
+    { ...edit, fields: { kanji_selection: { from: "食", to: null } } },
+    { ...edit, fields: { kanji_selection: { from: [1], to: null } } },
+    { ...edit, fields: { kanji_selection: { to: null } } },
+    { ...edit, fields: { kanji_selection: { from: null, to: ["食べ"] } } },
   ];
   for (const change of bad) {
     const parsed = parseSyncRequest({ ...request, changes: [change] });
@@ -146,6 +150,13 @@ test("so is every other value the database would fail on", () => {
       JSON.stringify(change)
     );
   }
+});
+
+test("the old kanji choices of an edit stay exactly as the account holds them", () => {
+  // Rows saved before choices were checked. The database compares this with what it holds.
+  const from = ["食べ", " 食", "", "食", "食"];
+  const parsed = parseSyncRequest({ ...request, changes: [{ ...edit, fields: { kanji_selection: { from, to: ["食"] } } }] });
+  assert.deepEqual([parsed.refused, parsed.request.changes[0]?.fields.kanji_selection], [[], { from, to: ["食"] }]);
 });
 
 test("only what the protocol names is passed on", () => {
@@ -160,6 +171,32 @@ test("only what the protocol names is passed on", () => {
     refused: [],
     blockedWordIds: [],
   });
+});
+
+test("a time outside 1970 to 9999 is refused", () => {
+  for (const at of ["-271821-04-20T00:00:00Z", "0000-01-01T00:00:00Z", "1969-12-31T23:59:59.999Z", "+010000-01-01T00:00:00Z"]) {
+    const parsed = parseSyncRequest({ ...request, changes: [{ ...good, at }] });
+    assert.deepEqual([parsed.request.changes, parsed.refused.map((r) => r.reason)], [[], ["The change has no valid time."]], at);
+    assert.equal(parseSyncRequest({ ...request, sentAt: at }).ok, false, at);
+  }
+  for (const at of ["1970-01-01T00:00:00.000Z", "9999-12-31T23:59:59.999Z"]) {
+    assert.equal(parseSyncRequest({ ...request, changes: [{ ...good, at }] }).request.changes.length, 1, at);
+    assert.equal(parseSyncRequest({ ...request, sentAt: at }).ok, true, at);
+  }
+});
+
+test("one impossible time doesn't stop the others being corrected", () => {
+  const fiveMinutesAhead = "2026-12-23T10:10:00.000Z";
+  const parsed = parse({ ...request, sentAt: fiveMinutesAhead, changes: [{ ...good, at: "-271821-04-20T00:00:00Z" }, good] });
+  assert.ok(parsed.ok);
+  assert.equal(correctTimes(parsed.request.changes, parsed.request.sentAt, now).length, 1);
+});
+
+test("a phone whose clock says January 1970 still gets sensible dates", () => {
+  const parsed = parse({ ...request, sentAt: "1970-01-02T00:05:00Z", changes: [{ ...good, at: "1970-01-02T00:00:00Z" }] });
+  assert.ok(parsed.ok);
+  const [corrected] = correctTimes(parsed.request.changes, parsed.request.sentAt, Date.parse("2026-12-23T10:05:00Z"));
+  assert.equal(corrected.at, "2026-12-23T10:00:00.000Z");
 });
 
 test("a request that can't be read at all", () => {
