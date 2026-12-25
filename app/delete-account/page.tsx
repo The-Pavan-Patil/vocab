@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import type { User } from "@supabase/supabase-js";
+import {
+  isAuthRetryableFetchError,
+  type AuthError,
+  type User,
+} from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -24,6 +28,19 @@ import {
 
 const LINK =
   "font-medium text-primary underline underline-offset-4 hover:decoration-2";
+
+// The shared button is one line of a fixed height. With large text these labels
+// have to wrap, and the button grow with them.
+const BUTTON = "h-auto min-h-9 w-full py-1.5 whitespace-normal";
+
+const NO_CONNECTION = "No connection. Check your internet and try again.";
+
+// A request that never left comes back as the browser's own "Failed to fetch"
+// (status 0).
+const plainMessage = (error: AuthError) =>
+  isAuthRetryableFetchError(error) && error.status === 0
+    ? NO_CONNECTION
+    : error.message;
 
 // A line may break between the two words, never inside 日本語.
 const APP_NAME = (
@@ -138,7 +155,7 @@ export default function DeleteAccountPage() {
       email,
       password,
     });
-    if (error) return fail(error.message);
+    if (error) return fail(plainMessage(error));
     setPassword("");
     setUser(data.user);
     setBusy(null);
@@ -146,6 +163,9 @@ export default function DeleteAccountPage() {
 
   async function continueWith(provider: "google" | "apple") {
     start(provider);
+    // These sign-ins leave the page: with no network that ends on the browser's
+    // own error page, so say it here instead.
+    if (!navigator.onLine) return fail(NO_CONNECTION);
     const { error } = await createClient().auth.signInWithOAuth({
       provider,
       options: {
@@ -155,13 +175,13 @@ export default function DeleteAccountPage() {
           provider === "google" ? { prompt: "select_account" } : undefined,
       },
     });
-    if (error) fail(error.message);
+    if (error) fail(plainMessage(error));
   }
 
   async function signOut() {
     start("signout");
     const { error } = await createClient().auth.signOut({ scope: "local" });
-    if (error) return fail(error.message);
+    if (error) return fail(plainMessage(error));
     setUser(null);
     setBusy(null);
   }
@@ -253,7 +273,7 @@ export default function DeleteAccountPage() {
                   <Button
                     variant="destructive"
                     size="lg"
-                    className="w-full"
+                    className={BUTTON}
                     disabled={busy !== null}
                     onClick={() => deleteAccount(user)}
                   >
@@ -308,7 +328,7 @@ export default function DeleteAccountPage() {
                     <Button
                       type="submit"
                       size="lg"
-                      className="w-full"
+                      className={BUTTON}
                       disabled={busy !== null}
                     >
                       {busy === "password" && (
@@ -327,7 +347,7 @@ export default function DeleteAccountPage() {
                         type="button"
                         variant="outline"
                         size="lg"
-                        className="w-full"
+                        className={BUTTON}
                         disabled={busy !== null}
                         onClick={() => continueWith(provider)}
                       >
