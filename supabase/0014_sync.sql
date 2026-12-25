@@ -28,8 +28,10 @@ begin
     if n - 'changed_at' - 'field_edits' = o - 'changed_at' - 'field_edits' then new.changed_at := old.changed_at; new.field_edits := old.field_edits; return new; end if;
   end if;
   new.changed_at := clock_timestamp();
+  -- A new word gets no time per field: the website downloads them with every word. sync_edit_word falls back to created_at.
+  if tg_op = 'INSERT' then return new; end if;
   foreach f in array array['kanji','romaji','english','tips','sentence','category','study_as_kanji','kanji_selection'] loop
-    if o is null or n->f is distinct from o->f then new.field_edits := new.field_edits || jsonb_build_object(f, at); end if;
+    if n->f is distinct from o->f then new.field_edits := new.field_edits || jsonb_build_object(f, at); end if;
   end loop; return new;
 end $$;
 drop trigger if exists vocab_touch on public.vocab;

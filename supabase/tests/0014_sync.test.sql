@@ -60,6 +60,32 @@ select pg_temp.ok('each copy has its tip', (select count(*)::int from vocab wher
 insert into kanji_cards (id, character, word, vocab_id, active) values (:K,'水','水',:D1,false);
 select pg_temp.ok('word card, study off', (select count(*)::int from commit_vocab_review(:D1, 'kanji', null, true, 2.5, 1, 1, 0, 'review', now()+interval '1 day', now(), 'right', 0, 1, 2.5, 0, now(), '30000000-0000-4000-8000-000000000001')), 1);
 select pg_temp.ok('kanji card, inactive', (select count(*)::int from commit_kanji_card_review(:K, null, true, 2.5, 1, 1, 0, 'review', now()+interval '1 day', now(), 'right', 0, 1, 2.5, 0, now(), '30000000-0000-4000-8000-000000000002')), 1);
+-- a new word gets no time per field, which the website would download with every word; its change time is still set
+\set N '''10000000-0000-4000-8000-00000000000b'''
+insert into vocab (id, kanji, tips, created_at, changed_at) values (:N,'空','a','2026-12-01T00:00:00Z','2000-01-01T00:00:00Z');
+select pg_temp.ok('new word: no field times', (select field_edits from vocab where id=:N), '{}'::jsonb);
+select pg_temp.ok('new word: change time set', (select changed_at > now() - interval '1 minute' from vocab where id=:N), true);
+-- so a field nobody has changed counts from when the word was made
+select pg_temp.ok('an edit older than the word is replaced', sync_edit_word(:N, '2026-11-30T00:00:00Z', '{"tips":{"from":"b","to":"older"}}')->'replaced', '["tips"]'::jsonb);
+select pg_temp.ok('a newer one is applied', sync_edit_word(:N, '2026-12-02T00:00:00Z', '{"tips":{"from":"b","to":"newer"}}')->'replaced', '[]'::jsonb);
+select pg_temp.ok('and saved', (select tips from vocab where id=:N), 'newer');
+-- a card's change time moves with the card: the sync call finds changed cards by it
+select changed_at as card_before from kanji_cards where id=:K \gset
+update kanji_cards set reading='みず' where id=:K;
+select pg_temp.ok('card: changed_at moved', (select changed_at > :'card_before'::timestamptz from kanji_cards where id=:K), true);
+-- a write that changes nothing moves no time
+select changed_at as word_before from vocab where id=:D1 \gset
+update vocab set tips=tips where id=:D1;
+select pg_temp.ok('nothing changed: changed_at kept', (select changed_at from vocab where id=:D1), :'word_before'::timestamptz);
+-- both cards above have a review now, so a grade that expected none is refused
+create or replace function pg_temp.error_of(q text) returns text language plpgsql as $$ begin execute q; return 'none'; exception when others then return sqlstate; end $$;
+select pg_temp.ok('word card reviewed elsewhere', pg_temp.error_of($q$select * from commit_vocab_review('10000000-0000-4000-8000-000000000009', 'kanji', null, true, 2.5, 1, 1, 0, 'review', now(), now(), 'right', 0, 1, 2.5, 0, now(), '30000000-0000-4000-8000-000000000003')$q$), '40001');
+select pg_temp.ok('kanji card reviewed elsewhere', pg_temp.error_of($q$select * from commit_kanji_card_review('20000000-0000-4000-8000-000000000001', null, true, 2.5, 1, 1, 0, 'review', now(), now(), 'right', 0, 1, 2.5, 0, now(), '30000000-0000-4000-8000-000000000004')$q$), '40001');
+-- kanji choices were made for the new text, so they are replaced when the rename is
+\set M '''10000000-0000-4000-8000-00000000000c'''
+insert into vocab (id, kanji) values (:M,'月');
+update vocab set kanji='日' where id=:M;
+select pg_temp.ok('kanji choices follow a replaced rename', sync_edit_word(:M, now()-interval '1 day', '{"kanji":{"from":"月","to":"星"},"kanji_selection":{"from":null,"to":["星"]}}')->'replaced', '["kanji","kanji_selection"]'::jsonb);
 -- a review moves changed_at, not field_edits
 select field_edits::text as fe, changed_at as ch from vocab where id=:C \gset
 update vocab set reps=1, last_reviewed_at=now() where id=:C;
