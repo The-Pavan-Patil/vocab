@@ -20,7 +20,11 @@ const IDS_PER_READ = 100;
 
 type Position = { at: string; id: string };
 type Cursor = { since: string | null; upTo: string | null; after: Position | null };
-const START: Cursor = { since: null, upTo: null, after: null };
+/** No cursor yet: the first download. */
+const FIRST: Cursor = { since: null, upTo: null, after: null };
+// Everything, as a later round: the phone already holds rows, so it needs the
+// deleted words and the cards turned off too.
+const AGAIN: Cursor = { since: "1970-01-01T00:00:00.000Z", upTo: null, after: null };
 
 // The times go into a filter, so only what a timestamp is written with.
 const isTime = (value: unknown): value is string =>
@@ -28,15 +32,16 @@ const isTime = (value: unknown): value is string =>
 
 /** The phone's cursor. One that can't be read starts over, which only repeats rows. */
 function readCursor(cursor: string | null): Cursor {
+  if (cursor === null) return FIRST;
   try {
-    const { since, upTo, after } = JSON.parse(cursor!);
+    const { since, upTo, after } = JSON.parse(cursor);
     const readable =
       (since === null || isTime(since)) &&
       (upTo === null || isTime(upTo)) &&
       (after === null || (isTime(after.at) && isReviewId(after.id)));
-    return readable ? { since, upTo, after } : START;
+    return readable ? { since, upTo, after } : AGAIN;
   } catch {
-    return START;
+    return AGAIN;
   }
 }
 

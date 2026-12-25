@@ -45,7 +45,7 @@ function fakeDb(words: Row[] = []) {
   /** Errors to give back, by rpc name or "table.action"; a list is used up one by one. */
   const fail: Record<string, DbError | DbError[]> = {};
   let serial = 0;
-  const hooks: { onRpc?: () => void } = {};
+  const hooks: { onRpc?: () => void; onCardWrite?: () => void } = {};
 
   const word = (row: Row): Row => ({
     user_id: "u1",
@@ -83,6 +83,7 @@ function fakeDb(words: Row[] = []) {
       } else if (action === "update") {
         for (const row of found) Object.assign(row, payload);
       } else if (action === "upsert") {
+        if (table === "kanji_cards") hooks.onCardWrite?.();
         const keys = table === "kanji" ? ["character"] : ["user_id", "vocab_id", "character"];
         // syncKanjiCards writes lists of cards; a single inactive card is written alone.
         if (table === "kanji_cards" && Array.isArray(payload)) order.push("syncKanjiCards");
@@ -586,6 +587,53 @@ test("a folded edit of a merged word is done even when time runs out: there is n
   const out = await db.apply([add(phoneId), edit(phoneId, { tips: [null, "mine"] })]);
   assert.deepEqual(statuses(out), ["done", "done"]);
   assert.deepEqual(out.results[1].replaced, ["tips"]);
+});
+
+test("a fault between a merged \"add\" and its edit leaves the account's text alone", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const db = fakeDb([{ id: accountId, kanji: "犬", tips: "the account's tip" }]);
+  db.fail.commit_vocab_review = [{ code: "08006", message: "connection failure" }];
+  const changes = [add(phoneId, { tips: "first" }), gradeOn(phoneId), edit(phoneId, { tips: ["first", "last"] })];
+  const out = await db.apply(changes);
+  // What the phone still holds goes again, now for the account's word.
+  const held = changes.filter((_, i) => out.results[i].status === "later");
+  await db.apply(held.map((change) => ({ ...change, wordId: out.merged.phoneId })));
+  assert.equal(db.tables.vocab[0].tips, "the account's tip");
+  assert.deepEqual(statuses(out), ["done", "later", "done"]);
+  assert.deepEqual(out.results[2].replaced, ["tips"]);
+});
+
+test("kanji look-ups stop 20 seconds before the changes do", async (t) => {
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const db = fakeDb([{ id: wordId, ...eating }]);
+  const late = await db.apply([], { recheck: [wordId], deadline: now + 20_000 });
+  assert.deepEqual(late.recheck, [wordId]);
+  const inTime = await db.apply([], { recheck: [wordId], deadline: now + 20_001 });
+  assert.deepEqual(inTime.recheck, []);
+});
+
+test("a card another request made in the meantime is left as it is", async () => {
+  const db = fakeDb([{ id: wordId, kanji: "犬" }]);
+  // It appears after this request looked for it and before it writes its own.
+  db.hooks.onCardWrite = () =>
+    db.tables.kanji_cards.push({ id: "theirs", user_id: "u1", vocab_id: wordId, character: "食", active: true });
+  const out = await db.apply([kanjiGrade(wordId)]);
+  assert.deepEqual(statuses(out), ["done"]);
+  assert.deepEqual(db.tables.kanji_cards.map((c) => [c.id, c.active]), [["theirs", true]]);
+});
+
+test("another account's words and cards are neither read nor changed", async () => {
+  const db = fakeDb([{ id: otherWordId, user_id: "u2", ...eating }]);
+  const card = { id: "theirs", user_id: "u2", vocab_id: otherWordId, character: "食", active: true };
+  db.tables.kanji_cards.push({ ...card });
+  const word = { ...db.tables.vocab[0] };
+  const out = await db.apply([gradeOn(otherWordId), kanjiGrade(otherWordId), remove(otherWordId)], {
+    recheck: [otherWordId],
+  });
+  assert.deepEqual(statuses(out), ["gone", "gone", "done"]);
+  assert.equal(db.calls("commit_vocab_review") + db.calls("commit_kanji_card_review"), 0);
+  assert.deepEqual([db.tables.vocab, db.tables.kanji_cards], [[word], [card]]);
 });
 
 test("words under recheck get their cards, changes or not", async () => {

@@ -247,9 +247,10 @@ export async function applyChanges(
   async function run(change: SyncChange): Promise<Outcome> {
     // Nothing to send, so neither time nor a fault can put these off.
     if (moot.has(change.id)) return { status: "done" };
-    if (waiting.has(change.wordId)) return { status: "later" };
-    // The "add" carried this edit into the account's word, which keeps its own text.
+    // The "add" carried this edit into the account's word, which keeps its own
+    // text. Sent again on its own, it would overwrite that text.
     if (folded.has(change.id) && Object.hasOwn(merged, change.wordId)) return { status: "done" };
+    if (waiting.has(change.wordId)) return { status: "later" };
     if (Date.now() >= deadline) return { status: "later" };
     let outcome: Outcome;
     try {
