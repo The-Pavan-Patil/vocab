@@ -8,7 +8,15 @@ const SUPABASE_KEY =
 
 // Paths reachable while signed out. /auth/callback exchanges the recovery email
 // link for a session (the user has none yet); /reset-password is its landing page.
-const PUBLIC_PATHS = ["/login", "/auth/callback", "/reset-password"];
+// The app stores ask for the last three: a reviewer must be able to read them.
+const PUBLIC_PATHS = [
+  "/login",
+  "/auth/callback",
+  "/reset-password",
+  "/privacy",
+  "/support",
+  "/delete-account",
+];
 
 function isPublic(path: string) {
   return PUBLIC_PATHS.some((p) => path === p || path.startsWith(p + "/"));
