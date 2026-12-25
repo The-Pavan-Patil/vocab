@@ -173,6 +173,32 @@ test("only what the protocol names is passed on", () => {
   });
 });
 
+test("a time outside 1970 to 9999 is refused", () => {
+  for (const at of ["-271821-04-20T00:00:00Z", "0000-01-01T00:00:00Z", "1969-12-31T23:59:59.999Z", "+010000-01-01T00:00:00Z"]) {
+    const parsed = parseSyncRequest({ ...request, changes: [{ ...good, at }] });
+    assert.deepEqual([parsed.request.changes, parsed.refused.map((r) => r.reason)], [[], ["The change has no valid time."]], at);
+    assert.equal(parseSyncRequest({ ...request, sentAt: at }).ok, false, at);
+  }
+  for (const at of ["1970-01-01T00:00:00.000Z", "9999-12-31T23:59:59.999Z"]) {
+    assert.equal(parseSyncRequest({ ...request, changes: [{ ...good, at }] }).request.changes.length, 1, at);
+    assert.equal(parseSyncRequest({ ...request, sentAt: at }).ok, true, at);
+  }
+});
+
+test("one impossible time doesn't stop the others being corrected", () => {
+  const fiveMinutesAhead = "2026-12-23T10:10:00.000Z";
+  const parsed = parse({ ...request, sentAt: fiveMinutesAhead, changes: [{ ...good, at: "-271821-04-20T00:00:00Z" }, good] });
+  assert.ok(parsed.ok);
+  assert.equal(correctTimes(parsed.request.changes, parsed.request.sentAt, now).length, 1);
+});
+
+test("a phone whose clock says January 1970 still gets sensible dates", () => {
+  const parsed = parse({ ...request, sentAt: "1970-01-02T00:05:00Z", changes: [{ ...good, at: "1970-01-02T00:00:00Z" }] });
+  assert.ok(parsed.ok);
+  const [corrected] = correctTimes(parsed.request.changes, parsed.request.sentAt, Date.parse("2026-12-23T10:05:00Z"));
+  assert.equal(corrected.at, "2026-12-23T10:00:00.000Z");
+});
+
 test("a request that can't be read at all", () => {
   for (const bad of [{ ...request, userId: undefined }, { ...request, changes: "x" }, { ...request, changes: [{ kind: "grade" }] }, tooMany]) assert.equal(parseSyncRequest(bad).ok, false);
   for (const bad of [

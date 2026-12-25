@@ -133,13 +133,25 @@ function oldSelection(value: unknown): string[] | null {
   throw new Refusal("kanji_selection is not a list of text.");
 }
 
+const END_OF_9999 = Date.parse("9999-12-31T23:59:59.999Z");
+
+/**
+ * A time from 1970 to the end of 9999, in epoch ms, or null. Postgres refuses year 0 and
+ * below, and near the far ends of what JavaScript reads, correctTimes would throw.
+ */
+function readTime(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const time = Date.parse(value);
+  return time >= 0 && time <= END_OF_9999 ? time : null;
+}
+
 /** A change with only what the protocol names, its text cleaned. */
 function readChange(change: Json & { id: string }): SyncChange {
   const { id, at, wordId, kind } = change;
   if (!isReviewId(id)) throw new Refusal("The change has no valid id.");
   if (!isReviewId(wordId)) throw new Refusal("The change has no valid word id.");
-  const time = typeof at === "string" ? Date.parse(at) : NaN;
-  if (Number.isNaN(time)) throw new Refusal("The change has no valid time.");
+  const time = readTime(at);
+  if (time === null) throw new Refusal("The change has no valid time.");
   const base = { id, at: new Date(time).toISOString(), wordId };
 
   if (kind === "deleteWord") return { ...base, kind };
@@ -188,7 +200,7 @@ export function parseSyncRequest(
   const { userId, appVersion, sentAt, cursor, changes, recheck } = body;
   if (typeof userId !== "string" || !userId) return unreadable("userId is missing.");
   if (typeof appVersion !== "string") return unreadable("appVersion is missing.");
-  if (typeof sentAt !== "string" || Number.isNaN(Date.parse(sentAt))) {
+  if (typeof sentAt !== "string" || readTime(sentAt) === null) {
     return unreadable("sentAt is not a time.");
   }
   if (cursor !== null && typeof cursor !== "string") return unreadable("cursor is not text.");
