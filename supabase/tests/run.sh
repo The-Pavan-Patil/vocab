@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tries 0014 on a throwaway Postgres: its own folder, a socket only, stopped and removed at the end.
+# Tries 0014 and 0015 on a throwaway Postgres: its own folder, a socket only, stopped and removed at the end.
 # It never connects to Supabase or to any other Postgres on this machine.
 #   bash supabase/tests/run.sh
 set -euo pipefail
@@ -17,3 +17,8 @@ sql -f "$here/grants.sql"
 sql -f "$db/0014_sync.sql"
 sql -f "$db/0014_sync.sql"   # twice: it must be safe to re-run
 sql -f "$here/0014_sync.test.sql" | grep '^ok'
+# Supabase lets strangers run a new function until told otherwise; 0015 has to say no.
+sql -c "alter default privileges in schema public grant execute on functions to anon"
+sql -f "$db/0015_delete_account.sql"
+sql -f "$db/0015_delete_account.sql"   # twice: it must be safe to re-run
+sql -f "$here/0015_delete_account.test.sql" | grep '^ok'
