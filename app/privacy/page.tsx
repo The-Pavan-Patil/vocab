@@ -21,11 +21,14 @@ export const metadata: Metadata = {
 const LINK =
   "font-medium text-primary underline underline-offset-4 hover:decoration-2";
 
-// Kept on one line: a phone would otherwise break inside 日本語.
+// A line may break between the two words, never inside 日本語.
 const APP_NAME = (
-  <span className="whitespace-nowrap">
-    <span lang="ja" translate="no" className="jp">日本語</span> Vocab
-  </span>
+  <>
+    <span lang="ja" translate="no" className="jp whitespace-nowrap">
+      日本語
+    </span>{" "}
+    Vocab
+  </>
 );
 
 function Section({
@@ -129,8 +132,15 @@ export default function PrivacyPage() {
             <p>Each of them protects your data as well as we do.</p>
             <p>
               The website’s dictionary and the kanji cards also use Jisho,
-              Jotoba and kanjiapi.dev. Our server sends them the word or kanji
-              to look up, without your name, email address or account number.
+              Jotoba and kanjiapi.dev. What you type into the website’s
+              dictionary search goes to Jisho, and can go to Jotoba too. A word
+              you open there goes to Jotoba, and sometimes Jisho, for example
+              sentences.
+            </p>
+            <p>
+              kanjiapi.dev gets the kanji in words you open there, and in your
+              own words and kanji cards. Our server sends all of this without
+              your name, email address or account number.
             </p>
           </Section>
 
