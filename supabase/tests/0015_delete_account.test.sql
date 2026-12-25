@@ -30,3 +30,18 @@ select pg_temp.ok('no caller is an error', pg_temp.error_of('select public.delet
 reset role;
 select pg_temp.ok('and nothing is deleted', (select count(*)::int from auth.users where id = :'B'), 1);
 select pg_temp.ok('only signed-in people may run it', has_function_privilege('authenticated', 'public.delete_own_account()', 'execute') and not has_function_privilege('anon', 'public.delete_own_account()', 'execute'), true);
+
+-- Deleting an account must read only that account's rows, or it slows down as other accounts grow until it
+-- is cancelled. So every foreign key the delete runs through needs a full index that starts with its column.
+create temp view account_keys as
+with recursive chain(t) as (
+  select 'auth.users'::regclass::oid
+  union
+  select c.conrelid from pg_constraint c join chain on c.confrelid = chain.t where c.contype = 'f'
+)
+select c.conrelid::regclass || '.' || a.attname as name,
+  exists (select 1 from pg_index i where i.indrelid = c.conrelid and i.indkey[0] = c.conkey[1] and i.indpred is null and i.indisvalid) as indexed
+from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+where c.contype = 'f' and c.confrelid in (select t from chain);
+select pg_temp.ok('the delete runs through at least the seven keys known here', count(*) >= 7, true) from account_keys;
+select pg_temp.ok('each of them has an index', coalesce(string_agg(name, ', ' order by name) filter (where not indexed), ''), '') from account_keys;
