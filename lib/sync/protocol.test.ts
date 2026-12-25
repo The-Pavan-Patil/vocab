@@ -159,6 +159,25 @@ test("the old kanji choices of an edit stay exactly as the account holds them", 
   assert.deepEqual([parsed.refused, parsed.request.changes[0]?.fields.kanji_selection], [[], { from, to: ["食"] }]);
 });
 
+// The other texts are cleaned. The old choices are compared as they are, so a broken one is refused:
+// the database can't read it, and the phone would send the change for ever.
+test("a broken character in the old kanji choices of an edit is refused by itself", () => {
+  for (const from of [["\ud800"], ["食", "橋\udc00"], ["食\u0000"]]) {
+    const bad = { ...edit, fields: { kanji_selection: { from, to: ["橋"] } } };
+    const parsed = parseSyncRequest({ ...request, changes: [bad, good] });
+    assert.deepEqual(parsed.refused, [
+      { id: bad.id, status: "refused", reason: "The old kanji choices have a broken character." },
+    ]);
+    assert.deepEqual(parsed.request.changes, [good]);
+  }
+});
+
+test("a whole two-part character in the old kanji choices is not broken", () => {
+  const fields = { kanji_selection: { from: ["𠮟"], to: ["橋"] } };
+  const parsed = parseSyncRequest({ ...request, changes: [{ ...edit, fields }] });
+  assert.deepEqual([parsed.refused, parsed.request.changes[0]?.fields], [[], fields]);
+});
+
 test("only what the protocol names is passed on", () => {
   const parsed = parse({
     ...request,
