@@ -64,7 +64,7 @@ export async function commitReview(
       })
       .maybeSingle();
     if (!error) return saved ? "done" : "gone";
-    // 40001: the card was graded between the read and the save. Read it again.
-    if (error.code !== "40001" || retry === RETRIES) throw error;
+    // PT409: the card was graded between the read and the save. Read it again.
+    if (error.code !== "PT409" || retry === RETRIES) throw error;
   }
 }

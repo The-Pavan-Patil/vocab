@@ -199,7 +199,7 @@ function fakeDb(words: Row[] = []) {
     }
     if (!card) return { data: null };
     if ((card[column] ?? null) !== args.p_expected_last_reviewed_at) {
-      return { error: { code: "40001", message: "This card was reviewed elsewhere. Refresh and try again." } };
+      return { error: { code: "PT409", message: "This card was reviewed elsewhere. Refresh and try again." } };
     }
     if (args.p_apply_schedule) card[column] = args.p_last_reviewed_at;
     tables.reviews.push({ client_review_id: args.p_client_review_id, [key]: id, mode, grade: args.p_grade });
@@ -373,9 +373,9 @@ test("a value the database refuses is refused with a reason", async () => {
   assert.equal(out.results[0].reason, "One of its values can’t be saved.");
 });
 
-test("somebody graded the card at the same moment (40001): read again and retry", async () => {
+test("somebody graded the card at the same moment (PT409): read again and retry", async () => {
   const db = fakeDb([{ id: wordId, kanji: "犬" }]);
-  db.fail.commit_vocab_review = [{ code: "40001", message: "reviewed elsewhere" }];
+  db.fail.commit_vocab_review = [{ code: "PT409", message: "reviewed elsewhere" }];
   const out = await db.apply([gradeOn(wordId)]);
   const { calls } = db;
   assert.equal(calls("commit_vocab_review"), 2);
@@ -385,7 +385,7 @@ test("somebody graded the card at the same moment (40001): read again and retry"
 test("after 3 retries the grade waits", async (t) => {
   t.mock.method(console, "error", () => {});
   const db = fakeDb([{ id: wordId, kanji: "犬" }]);
-  db.fail.commit_vocab_review = { code: "40001", message: "reviewed elsewhere" };
+  db.fail.commit_vocab_review = { code: "PT409", message: "reviewed elsewhere" };
   const out = await db.apply([gradeOn(wordId)]);
   assert.equal(db.calls("commit_vocab_review"), 4);
   assert.deepEqual(statuses(out), ["later"]);

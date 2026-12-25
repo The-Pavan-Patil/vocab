@@ -79,8 +79,8 @@ update vocab set tips=tips where id=:D1;
 select pg_temp.ok('nothing changed: changed_at kept', (select changed_at from vocab where id=:D1), :'word_before'::timestamptz);
 -- both cards above have a review now, so a grade that expected none is refused
 create or replace function pg_temp.error_of(q text) returns text language plpgsql as $$ begin execute q; return 'none'; exception when others then return sqlstate; end $$;
-select pg_temp.ok('word card reviewed elsewhere', pg_temp.error_of($q$select * from commit_vocab_review('10000000-0000-4000-8000-000000000009', 'kanji', null, true, 2.5, 1, 1, 0, 'review', now(), now(), 'right', 0, 1, 2.5, 0, now(), '30000000-0000-4000-8000-000000000003')$q$), '40001');
-select pg_temp.ok('kanji card reviewed elsewhere', pg_temp.error_of($q$select * from commit_kanji_card_review('20000000-0000-4000-8000-000000000001', null, true, 2.5, 1, 1, 0, 'review', now(), now(), 'right', 0, 1, 2.5, 0, now(), '30000000-0000-4000-8000-000000000004')$q$), '40001');
+select pg_temp.ok('word card reviewed elsewhere', pg_temp.error_of($q$select * from commit_vocab_review('10000000-0000-4000-8000-000000000009', 'kanji', null, true, 2.5, 1, 1, 0, 'review', now(), now(), 'right', 0, 1, 2.5, 0, now(), '30000000-0000-4000-8000-000000000003')$q$), 'PT409');
+select pg_temp.ok('kanji card reviewed elsewhere', pg_temp.error_of($q$select * from commit_kanji_card_review('20000000-0000-4000-8000-000000000001', null, true, 2.5, 1, 1, 0, 'review', now(), now(), 'right', 0, 1, 2.5, 0, now(), '30000000-0000-4000-8000-000000000004')$q$), 'PT409');
 -- kanji choices were made for the new text, so they are replaced when the rename is
 \set M '''10000000-0000-4000-8000-00000000000c'''
 insert into vocab (id, kanji) values (:M,'月');
