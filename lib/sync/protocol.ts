@@ -125,6 +125,14 @@ const FIELDS: { [F in WordField]: (value: unknown) => Vocab[F] } = {
 
 const WORD_FIELDS = Object.keys(FIELDS) as WordField[];
 
+// An edit's old kanji choices are what the account holds, rows saved before choices were
+// checked included, and the database compares the two: any list of text, left as it is.
+function oldSelection(value: unknown): string[] | null {
+  if (value === null) return null;
+  if (Array.isArray(value) && value.every((entry) => typeof entry === "string")) return value;
+  throw new Refusal("kanji_selection is not a list of text.");
+}
+
 /** A change with only what the protocol names, its text cleaned. */
 function readChange(change: Json & { id: string }): SyncChange {
   const { id, at, wordId, kind } = change;
@@ -163,7 +171,8 @@ function readChange(change: Json & { id: string }): SyncChange {
     WORD_FIELDS.filter((f) => f in given).map((f) => {
       const edit = given[f];
       if (!isObject(edit)) throw new Refusal(`${f} has no old and new value.`);
-      return [f, { from: FIELDS[f](edit.from), to: FIELDS[f](edit.to) }];
+      const from = f === "kanji_selection" ? oldSelection(edit.from) : FIELDS[f](edit.from);
+      return [f, { from, to: FIELDS[f](edit.to) }];
     })
   );
   return { ...base, kind, fields };

@@ -137,6 +137,10 @@ test("so is every other value the database would fail on", () => {
     { ...edit, fields: { tips: "x" } },
     { ...edit, fields: { tips: { from: null, to: 1 } } },
     { ...edit, fields: { study_as_kanji: { from: null, to: true } } },
+    { ...edit, fields: { kanji_selection: { from: "食", to: null } } },
+    { ...edit, fields: { kanji_selection: { from: [1], to: null } } },
+    { ...edit, fields: { kanji_selection: { to: null } } },
+    { ...edit, fields: { kanji_selection: { from: null, to: ["食べ"] } } },
   ];
   for (const change of bad) {
     const parsed = parseSyncRequest({ ...request, changes: [change] });
@@ -146,6 +150,13 @@ test("so is every other value the database would fail on", () => {
       JSON.stringify(change)
     );
   }
+});
+
+test("the old kanji choices of an edit stay exactly as the account holds them", () => {
+  // Rows saved before choices were checked. The database compares this with what it holds.
+  const from = ["食べ", " 食", "", "食", "食"];
+  const parsed = parseSyncRequest({ ...request, changes: [{ ...edit, fields: { kanji_selection: { from, to: ["食"] } } }] });
+  assert.deepEqual([parsed.refused, parsed.request.changes[0]?.fields.kanji_selection], [[], { from, to: ["食"] }]);
 });
 
 test("only what the protocol names is passed on", () => {
