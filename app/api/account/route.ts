@@ -14,6 +14,16 @@ export async function DELETE(request: Request) {
 
   // The body is optional.
   const body = await request.json().catch(() => null);
+
+  // The website names the account its page shows. The cookie may belong to
+  // another one by now (a sign-in in another tab): then nothing is deleted.
+  if (body?.userId !== undefined && body.userId !== auth.user.id) {
+    return NextResponse.json(
+      { error: "The signed-in account changed" },
+      { status: 409 }
+    );
+  }
+
   const appleCode: unknown = body?.appleCode;
   if (typeof appleCode === "string" && appleCode) await revokeApple(appleCode);
 

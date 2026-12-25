@@ -40,6 +40,20 @@ type Busy = "password" | "google" | "apple" | "delete" | "signout";
 const usesApple = (user: User) =>
   Boolean(user.app_metadata.providers?.includes("apple"));
 
+// Another tab can sign in to another account, or sign out, while this one
+// still shows the first.
+const accountChanged = (now: User | null) =>
+  now
+    ? "The signed-in account changed. Nothing was deleted. Check the address before you delete."
+    : "You were signed out. Nothing was deleted. Sign in again.";
+
+// Who is signed in to this browser right now, or undefined if that can't be
+// told (the session needed renewing and there was no connection).
+async function currentUser() {
+  const { data, error } = await createClient().auth.getSession();
+  return error ? undefined : (data.session?.user ?? null);
+}
+
 // Only Apple can end the app's access after deleting on the web (DEL-7).
 function RemoveFromApple() {
   return (
@@ -66,8 +80,31 @@ export default function DeleteAccountPage() {
   useEffect(() => {
     createClient()
       .auth.getUser()
-      .then(({ data }) => setUser(data.user));
+      .then(({ data }) => {
+        setUser(data.user);
+        // /auth/callback sends a failed or cancelled Google or Apple sign-in
+        // back here with ?error=sign_in.
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("error") === "sign_in") {
+          setError("Signing in didn’t work. Try again.");
+          window.history.replaceState(null, "", window.location.pathname);
+        }
+      });
   }, []);
+
+  // Coming back to this tab: show who is signed in now.
+  useEffect(() => {
+    if (user === undefined) return;
+    async function recheck() {
+      if (document.visibilityState !== "visible") return;
+      const now = await currentUser();
+      if (now === undefined || now?.id === user?.id) return;
+      setUser(now);
+      setError(user ? accountChanged(now) : null);
+    }
+    document.addEventListener("visibilitychange", recheck);
+    return () => document.removeEventListener("visibilitychange", recheck);
+  }, [user]);
 
   // Coming back from Google or Apple with the Back button can restore the page
   // with its buttons still busy.
@@ -129,19 +166,35 @@ export default function DeleteAccountPage() {
     setBusy(null);
   }
 
-  async function deleteAccount(account: User) {
+  async function deleteAccount(shown: User) {
     start("delete");
-    const response = await fetch("/api/account", { method: "DELETE" }).catch(
-      () => null
-    );
+    const tryAgain = "Couldn’t delete your account. Try again.";
+    // The server deletes whoever the cookie belongs to, so make sure that is
+    // still the account on screen. It checks userId too, for a switch after this.
+    const now = await currentUser();
+    if (now === undefined) return fail(tryAgain);
+    if (now?.id !== shown.id) {
+      setUser(now);
+      return fail(accountChanged(now));
+    }
+    const response = await fetch("/api/account", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: shown.id }),
+    }).catch(() => null);
+    if (response?.status === 409) {
+      const latest = await currentUser();
+      if (latest !== undefined) setUser(latest);
+      return fail(accountChanged(latest === undefined ? shown : latest));
+    }
     if (response?.status === 401) {
       setUser(null);
       return fail("Your sign-in has expired. Sign in again.");
     }
-    if (!response?.ok) return fail("Couldn’t delete your account. Try again.");
+    if (!response?.ok) return fail(tryAgain);
     // Forget the session in this browser; the account behind it is gone.
     await createClient().auth.signOut({ scope: "local" });
-    setDeleted({ apple: usesApple(account) });
+    setDeleted({ apple: usesApple(shown) });
   }
 
   const errorAlert = error && (
