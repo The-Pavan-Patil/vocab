@@ -230,8 +230,9 @@ export function parseSyncRequest(
  */
 export function correctTimes(changes: SyncChange[], sentAt: string, now: number): SyncChange[] {
   const difference = now - Date.parse(sentAt);
-  // Under a minute is network delay, not a wrong clock.
-  const offset = Math.abs(difference) < 60_000 ? 0 : difference;
+  // Under a minute is network delay. Beyond it, whole minutes give a change sent again the
+  // same time (SYNC-4); floor, not round, so a phone that is ahead never lands in the future.
+  const offset = Math.abs(difference) < 60_000 ? 0 : Math.floor(difference / 60_000) * 60_000;
   return changes.map((change) => {
     const made = Date.parse(change.at);
     const at = Math.min(made + offset, now);

@@ -194,6 +194,21 @@ test("under a minute apart is network delay, not a wrong clock", () => {
   assert.equal(correctTimes([gradeAt(t)], sentAt, Date.parse(sentAt) + 40_000)[0].at, t);
 });
 
+for (const [side, lead] of [["ahead", 630_000], ["behind", -630_000]] as const) {
+  test(`a change sent again by a phone 10½ minutes ${side} gets the same time`, () => {
+    const left = Date.parse("2026-12-23T10:05:00Z"); // our clock as the request first leaves
+    const phone = (ms: number) => new Date(ms + lead).toISOString();
+    const change = gradeAt(phone(left - 3_000));
+    const send = (later: number, delay: number) => {
+      const arrived = left + later + delay;
+      const [corrected] = correctTimes([change], phone(left + later), arrived);
+      assert.ok(Date.parse(corrected.at) <= arrived);
+      return corrected.at;
+    };
+    assert.equal(send(5_000, 900), send(0, 200));
+  });
+}
+
 test("no time is ever in the future", () => {
   assert.ok(Date.parse(correctTimes([gradeAt("2027-01-01T00:00:00Z")], sentAt, now)[0].at) <= now);
 });
