@@ -3,7 +3,7 @@
 # It never connects to Supabase or to any other Postgres on this machine.
 #   bash supabase/tests/run.sh
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd); db=$(dirname "$here")
+here=$(CDPATH= cd "$(dirname "$0")" && pwd); db=$(dirname "$here")   # with CDPATH set, cd prints the folder too
 dir=$(mktemp -d); unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGSERVICE DATABASE_URL
 trap 'pg_ctl -D "$dir/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
 initdb -D "$dir/data" -U postgres -A trust -E UTF8 --locale=C >/dev/null
