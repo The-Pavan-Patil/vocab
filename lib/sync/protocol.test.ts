@@ -1,0 +1,199 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  MAX_CHANGES,
+  MAX_ROWS,
+  OLDEST_APP_VERSION,
+  cleanText,
+  correctTimes,
+  parseSyncRequest as parse,
+  type ChangeResult,
+  type SyncChange,
+} from "./protocol.ts";
+
+// The PRD's assertions read `request`, `refused` and `fields` straight off the
+// answer. This view of the real function lets them be written word for word.
+type Answer = {
+  ok: boolean;
+  request: { changes: { fields: Record<string, unknown> }[] };
+  refused: ChangeResult[];
+  blockedWordIds: string[];
+};
+const parseSyncRequest = parse as unknown as (body: unknown) => Answer;
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const t = "2026-12-23T10:00:00.000Z";
+const sentAt = "2026-12-23T10:05:00.000Z";
+const now = Date.parse(sentAt);
+
+const gradeAt = (at: string): SyncChange => ({
+  id: uuid(1),
+  at,
+  wordId: uuid(101),
+  kind: "grade",
+  deck: "vocab",
+  kanji: null,
+  grade: "right",
+});
+const good = gradeAt(t);
+const add = {
+  id: uuid(2),
+  at: t,
+  wordId: uuid(102),
+  kind: "addWord",
+  fields: {
+    kanji: "食べる",
+    romaji: "taberu",
+    english: "to eat",
+    tips: "a tip",
+    sentence: null,
+    category: "verb",
+    study_as_kanji: true,
+    kanji_selection: ["食"],
+  },
+} satisfies SyncChange;
+const edit = {
+  id: uuid(3),
+  at: t,
+  wordId: uuid(103),
+  kind: "editWord",
+  fields: {
+    english: { from: "to eat", to: "to have a meal" },
+    study_as_kanji: { from: false, to: true },
+    kanji_selection: { from: null, to: ["食"] },
+  },
+} satisfies SyncChange;
+const remove: SyncChange = { id: uuid(4), at: t, wordId: uuid(104), kind: "deleteWord" };
+const smartGrade: SyncChange = { ...good, id: uuid(5), kind: "grade", deck: "all-kanji", kanji: "𠮟", grade: "wrong" };
+
+const request = {
+  userId: uuid(900),
+  appVersion: "1.0.0",
+  sentAt,
+  cursor: null,
+  changes: [] as unknown[],
+  recheck: [] as string[],
+};
+const tooMany = {
+  ...request,
+  changes: Array.from({ length: MAX_CHANGES + 1 }, (_, i) => ({ ...good, id: uuid(i) })),
+};
+
+test("the limits", () => {
+  assert.deepEqual([OLDEST_APP_VERSION, MAX_CHANGES, MAX_ROWS], ["1.0.0", 200, 500]);
+});
+
+test("a good request of every kind comes through as it was", () => {
+  const body = { ...request, cursor: "abc", changes: [good, add, edit, remove, smartGrade], recheck: [uuid(105)] };
+  assert.deepEqual(parse(body), { ok: true, request: body, refused: [], blockedWordIds: [] });
+});
+
+test("one bad change is refused by itself, and the good ones go on", () => {
+  const parsed = parseSyncRequest({ ...request, changes: [good, { ...good, id: "b", kind: "fly" }] });
+  assert.deepEqual([parsed.request.changes.length, parsed.refused.map((r) => [r.id, r.status])], [1, [["b", "refused"]]]);
+});
+
+test("a refused add blocks its word", () => {
+  assert.deepEqual(parseSyncRequest({ ...request, changes: [{ ...add, fields: { ...add.fields, kanji: " " } }] }).blockedWordIds, [add.wordId]);
+});
+
+test("a refused edit blocks nothing", () => {
+  const parsed = parseSyncRequest({ ...request, changes: [{ ...edit, fields: { kanji: { from: "犬", to: " " } } }] });
+  assert.deepEqual([parsed.refused.length, parsed.blockedWordIds], [1, []]);
+});
+
+test("text is cleaned as the website does it, the old value of an edit too", () => {
+  assert.equal(parseSyncRequest({ ...request, changes: [{ ...add, fields: { ...add.fields, tips: " " } }] }).request.changes[0].fields.tips, null);
+  assert.deepEqual(parseSyncRequest({ ...request, changes: [{ ...edit, fields: { tips: { from: "", to: " x " } } }] }).request.changes[0].fields.tips, { from: null, to: "x" });
+  assert.deepEqual(["a\u0000b", "𠮟る", "犬　", " \u0000 "].map(cleanText), ["ab", "𠮟る", "犬", null]);
+});
+
+test("half of a two-part character is taken out, and what isn't text is nothing", () => {
+  assert.deepEqual(["a\uD842b", "\uDF9F犬", 5, null, undefined].map(cleanText), ["ab", "犬", null, null, null]);
+});
+
+test("a field of the wrong type is refused", () => {
+  assert.equal(parseSyncRequest({ ...request, changes: [{ ...add, fields: { ...add.fields, kanji_selection: "食" } }] }).refused.length, 1);
+});
+
+test("so is every other value the database would fail on", () => {
+  const bad: unknown[] = [
+    { ...good, id: "not-a-uuid" },
+    { ...good, wordId: "w1" },
+    { ...good, at: "yesterday" },
+    { ...good, kind: "fly" },
+    { ...good, grade: "easy" },
+    { ...good, deck: "other" },
+    { ...good, kanji: 5 },
+    { ...smartGrade, kanji: null },
+    { ...smartGrade, kanji: "食べ" },
+    { ...add, fields: null },
+    { ...add, fields: { ...add.fields, romaji: 5 } },
+    { ...add, fields: { ...add.fields, sentence: undefined } },
+    { ...add, fields: { ...add.fields, study_as_kanji: "yes" } },
+    { ...add, fields: { ...add.fields, kanji_selection: ["食べ"] } },
+    { ...add, fields: { ...add.fields, kanji_selection: [1] } },
+    { ...edit, fields: [] },
+    { ...edit, fields: { tips: "x" } },
+    { ...edit, fields: { tips: { from: null, to: 1 } } },
+    { ...edit, fields: { study_as_kanji: { from: null, to: true } } },
+  ];
+  for (const change of bad) {
+    const parsed = parseSyncRequest({ ...request, changes: [change] });
+    assert.deepEqual(
+      [parsed.ok, parsed.request.changes, parsed.refused.map((r) => r.status)],
+      [true, [], ["refused"]],
+      JSON.stringify(change)
+    );
+  }
+});
+
+test("only what the protocol names is passed on", () => {
+  const parsed = parse({
+    ...request,
+    extra: 1,
+    changes: [{ ...edit, extra: 1, fields: { ease: { from: 1, to: 9 }, tips: { from: null, to: "x" } } }],
+  });
+  assert.deepEqual(parsed, {
+    ok: true,
+    request: { ...request, changes: [{ ...edit, fields: { tips: { from: null, to: "x" } } }] },
+    refused: [],
+    blockedWordIds: [],
+  });
+});
+
+test("a request that can't be read at all", () => {
+  for (const bad of [{ ...request, userId: undefined }, { ...request, changes: "x" }, { ...request, changes: [{ kind: "grade" }] }, tooMany]) assert.equal(parseSyncRequest(bad).ok, false);
+  for (const bad of [
+    null,
+    "x",
+    { ...request, appVersion: 1 },
+    { ...request, sentAt: "noon" },
+    { ...request, cursor: 5 },
+    { ...request, recheck: "x" },
+    { ...request, changes: [null] },
+  ]) assert.equal(parseSyncRequest(bad).ok, false, JSON.stringify(bad));
+  assert.equal(parseSyncRequest({ ...tooMany, changes: tooMany.changes.slice(1) }).ok, true);
+});
+
+test("a word to check again that can't be a word id is left out", () => {
+  const parsed = parse({ ...request, recheck: [uuid(105), "x", 3] });
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.request.recheck, [uuid(105)]);
+});
+
+test("a phone a day behind has every time moved forward a day", () => {
+  assert.equal(correctTimes([gradeAt("2026-12-22T10:00:00Z")], "2026-12-22T10:05:00Z", Date.parse("2026-12-23T10:05:00Z"))[0].at, "2026-12-23T10:00:00.000Z");
+});
+
+test("a phone ahead of the server has its times moved back", () => {
+  assert.equal(correctTimes([gradeAt("2026-12-24T10:00:00Z")], "2026-12-24T10:05:00Z", now)[0].at, t);
+});
+
+test("under a minute apart is network delay, not a wrong clock", () => {
+  assert.equal(correctTimes([gradeAt(t)], sentAt, Date.parse(sentAt) + 40_000)[0].at, t);
+});
+
+test("no time is ever in the future", () => {
+  assert.ok(Date.parse(correctTimes([gradeAt("2027-01-01T00:00:00Z")], sentAt, now)[0].at) <= now);
+});
