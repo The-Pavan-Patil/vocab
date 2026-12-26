@@ -270,7 +270,7 @@ test("no time is ever in the future", () => {
 });
 
 // Damaged data only: a phone clock at the far end of what is read would date a change before the
-// year 0, which Postgres refuses, so the change would be sent again for ever.
+// year 0, which Postgres refuses, so the person would see it as one that couldn't be saved.
 test("no corrected time is before 1970", () => {
   const [corrected] = correctTimes([gradeAt("2026-12-23T10:00:00Z")], "9999-12-31T23:59:59.999Z", now);
   assert.equal(corrected.at, "1970-01-01T00:00:00.000Z");
