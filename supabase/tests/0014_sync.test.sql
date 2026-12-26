@@ -102,5 +102,17 @@ select pg_temp.ok('a field of the add itself has the add''s time', (select (fiel
 select pg_temp.ok('so an edit made in between is replaced', sync_edit_word(:P, '2026-12-20T11:00:00Z','{"tips":{"from":null,"to":"in between"}}')->'replaced','["tips"]'::jsonb);
 select pg_temp.ok('sent again with more typed since, it is still this add''s own text', sync_add_word(:Q, '2026-12-20T10:00:00Z','{"kanji":"紙","tips":"typed last","edit_times":{"tips":["2026-12-20T12:00:00Z","2026-12-20T13:00:00Z"]}}')->'replaced','[]'::jsonb);
 select pg_temp.ok('and the newest text lands, with its time', (select tips||' '||((field_edits->>'tips')::timestamptz = '2026-12-20T13:00:00Z') from vocab where id=:P), 'typed last true');
+-- a new word gets no time per field, also when the phone says when its text was typed
+\set R '''10000000-0000-4000-8000-00000000000f'''
+select sync_add_word(:R, '2026-12-20T10:00:00Z','{"kanji":"石","tips":"typed later","edit_times":{"tips":["2026-12-20T12:00:00Z"]}}') \gset r_
+select pg_temp.ok('a new word with typed text: saved, without field times', (select tips||' '||field_edits::text from vocab where id=:R), 'typed later {}');
+-- those times stay with their add: another write in the same transaction keeps its own
+\set T '''10000000-0000-4000-8000-000000000010'''
+insert into vocab (id, kanji) values (:T,'花');
+begin;
+select sync_add_word(:Q, '2026-12-20T10:00:00Z','{"kanji":"紙","tips":"typed last","edit_times":{"tips":["2026-12-20T12:00:00Z"]}}') \gset s_
+select sync_edit_word(:T, '2026-12-24T10:00:00Z','{"tips":{"from":null,"to":"x"}}') \gset t_
+commit;
+select pg_temp.ok('another word''s edit after that add has its own time', (select (field_edits->>'tips')::timestamptz from vocab where id=:T), '2026-12-24T10:00:00Z'::timestamptz);
 set request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002'; select pg_temp.ok('other user sees nothing', (select count(*)::int from vocab)+(select count(*)::int from deleted_words),0); select pg_temp.ok('other user cannot edit', sync_edit_word(:A, now(),'{"tips":{"from":null,"to":"x"}}')->>'status','gone');
 reset role; delete from auth.users where id='00000000-0000-4000-8000-000000000001'; select pg_temp.ok('account deletion works and leaves nothing', (select count(*)::int from public.vocab)+(select count(*)::int from public.deleted_words),0);

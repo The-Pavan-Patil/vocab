@@ -82,6 +82,7 @@ declare w public.vocab; cur jsonb; f text; c jsonb; apply jsonb := '{}'; replace
 begin
   perform pg_advisory_xact_lock(hashtextextended('words:' || auth.uid()::text, 0));
   perform set_config('app.edited_at', p_at::text, true);
+  perform set_config('app.typed_at', '', true);
   select * into w from vocab where id = p_id and user_id = auth.uid() for update;
   if not found then return jsonb_build_object('status','gone'); end if;
   cur := to_jsonb(w);
