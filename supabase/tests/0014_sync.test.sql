@@ -92,5 +92,15 @@ update vocab set reps=1, last_reviewed_at=now() where id=:C;
 select pg_temp.ok('review: edits untouched', (select field_edits::text from vocab where id=:C), :'fe'); select pg_temp.ok('review: changed_at moved', (select changed_at > :'ch'::timestamptz from vocab where id=:C), true);
 delete from vocab where id=:C; select pg_temp.ok('delete is listed', (select count(*)::int from deleted_words where word_id=:C),1);
 select pg_temp.ok('re-sent add of a deleted word', sync_add_word(:C, now(),'{"kanji":"犬"}')->>'status','gone'); select pg_temp.ok('edit of a deleted word', sync_edit_word(:C, now(),'{}')->>'status','gone');
+-- text typed after an add keeps the time it was typed, also when the add merges into a word already there
+\set P '''10000000-0000-4000-8000-00000000000d'''
+\set Q '''10000000-0000-4000-8000-00000000000e'''
+insert into vocab (id, kanji) values (:P,'紙');
+select sync_add_word(:Q, '2026-12-20T10:00:00Z','{"kanji":"紙","romaji":"kami","tips":"typed later","edit_times":{"tips":["2026-12-20T12:00:00Z"]}}') \gset p_
+select pg_temp.ok('the typed field has the time it was typed', (select (field_edits->>'tips')::timestamptz from vocab where id=:P), '2026-12-20T12:00:00Z'::timestamptz);
+select pg_temp.ok('a field of the add itself has the add''s time', (select (field_edits->>'romaji')::timestamptz from vocab where id=:P), '2026-12-20T10:00:00Z'::timestamptz);
+select pg_temp.ok('so an edit made in between is replaced', sync_edit_word(:P, '2026-12-20T11:00:00Z','{"tips":{"from":null,"to":"in between"}}')->'replaced','["tips"]'::jsonb);
+select pg_temp.ok('sent again with more typed since, it is still this add''s own text', sync_add_word(:Q, '2026-12-20T10:00:00Z','{"kanji":"紙","tips":"typed last","edit_times":{"tips":["2026-12-20T12:00:00Z","2026-12-20T13:00:00Z"]}}')->'replaced','[]'::jsonb);
+select pg_temp.ok('and the newest text lands, with its time', (select tips||' '||((field_edits->>'tips')::timestamptz = '2026-12-20T13:00:00Z') from vocab where id=:P), 'typed last true');
 set request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002'; select pg_temp.ok('other user sees nothing', (select count(*)::int from vocab)+(select count(*)::int from deleted_words),0); select pg_temp.ok('other user cannot edit', sync_edit_word(:A, now(),'{"tips":{"from":null,"to":"x"}}')->>'status','gone');
 reset role; delete from auth.users where id='00000000-0000-4000-8000-000000000001'; select pg_temp.ok('account deletion works and leaves nothing', (select count(*)::int from public.vocab)+(select count(*)::int from public.deleted_words),0);
