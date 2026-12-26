@@ -95,13 +95,20 @@ export default function PrivacyPage() {
                 does not keep the file.
               </li>
               <li>
-                Crash reports from the app, only if you allow it: the error, app
-                version, phone model and system version, so we can fix crashes.
-                They never contain your words, searches or email address.
+                Crash reports from the app, only if you allow it, so we can fix
+                crashes: what kind of error it was and where in the app, the
+                app’s version, and the phone’s model and system version. A report
+                of a crash in the phone’s own code also holds a random number
+                that marks this installation (not your account), the system’s
+                error message and facts about the phone, such as its language,
+                time zone, memory, storage, battery and screen size, and the
+                app’s permissions. We never put your words, searches or email
+                address in them.
               </li>
               <li>
                 Technical details, such as your IP address, which the services
-                that run the website and server may record.
+                that run the website and server, or receive crash reports, may
+                record.
               </li>
             </List>
             <p>There are no ads and no tracking.</p>
@@ -144,6 +151,15 @@ export default function PrivacyPage() {
             </p>
           </Section>
 
+          <Section title="How we protect it">
+            <p>
+              Data sent between your device, our server and our database is
+              encrypted (HTTPS). Passwords are stored only as a scrambled code
+              (a hash). The database’s own rules let a signed-in account read
+              and change only its own words and study history.
+            </p>
+          </Section>
+
           <Section title="How long we keep it">
             <p>
               We keep your account, words and study history until you delete
@@ -171,14 +187,18 @@ export default function PrivacyPage() {
                 the app’s About screen.
               </li>
               <li>
-                Remove the app from your Google account: open your Google
-                Account, find your third-party connections, choose {APP_NAME}{" "}
-                and remove it.
+                Remove the app from your Google account: open{" "}
+                <a className={LINK} href="https://myaccount.google.com/linkedapps">
+                  the linked apps page
+                </a>{" "}
+                of your Google Account, choose “Sign in with Google”, select{" "}
+                {APP_NAME}, then “See details”, “Stop using Sign in with Google”
+                and “Confirm”.
               </li>
               <li>
                 Remove the app from your Apple account: on an iPhone, open
                 Settings, tap your name, then “Sign in with Apple”, choose{" "}
-                {APP_NAME} and stop using it.
+                {APP_NAME} and tap “Delete”.
               </li>
             </List>
           </Section>
