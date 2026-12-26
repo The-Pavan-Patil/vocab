@@ -151,6 +151,15 @@ export default function PrivacyPage() {
             </p>
           </Section>
 
+          <Section title="How we protect it">
+            <p>
+              Data sent between your device, our server and our database is
+              encrypted (HTTPS). Passwords are stored only as a scrambled code
+              (a hash). The database’s own rules let a signed-in account read
+              and change only its own words and study history.
+            </p>
+          </Section>
+
           <Section title="How long we keep it">
             <p>
               We keep your account, words and study history until you delete
