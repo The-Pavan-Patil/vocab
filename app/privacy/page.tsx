@@ -97,13 +97,13 @@ export default function PrivacyPage() {
               <li>
                 Crash reports from the app, only if you allow it, so we can fix
                 crashes: what kind of error it was and where in the app, the
-                app’s version, the phone’s model and system version, and a
-                random number that marks this installation (not your account).
-                A report of a crash in the phone’s own code also holds the
-                system’s error message and facts about the phone, such as its
-                language, time zone, memory, storage, battery and screen size,
-                and the app’s permissions. We never put your words, searches or
-                email address in them.
+                app’s version, and the phone’s model and system version. A report
+                of a crash in the phone’s own code also holds a random number
+                that marks this installation (not your account), the system’s
+                error message and facts about the phone, such as its language,
+                time zone, memory, storage, battery and screen size, and the
+                app’s permissions. We never put your words, searches or email
+                address in them.
               </li>
               <li>
                 Technical details, such as your IP address, which the services
@@ -178,10 +178,13 @@ export default function PrivacyPage() {
                 the app’s About screen.
               </li>
               <li>
-                Remove the app from your Google account: open the linked apps
-                page of your Google Account, choose “Sign in with Google”,
-                select {APP_NAME}, then “See details”, “Stop using Sign in with
-                Google” and “Confirm”.
+                Remove the app from your Google account: open{" "}
+                <a className={LINK} href="https://myaccount.google.com/linkedapps">
+                  the linked apps page
+                </a>{" "}
+                of your Google Account, choose “Sign in with Google”, select{" "}
+                {APP_NAME}, then “See details”, “Stop using Sign in with Google”
+                and “Confirm”.
               </li>
               <li>
                 Remove the app from your Apple account: on an iPhone, open
