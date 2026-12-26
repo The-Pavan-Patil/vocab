@@ -256,7 +256,7 @@ export function parseSyncRequest(
 
 /**
  * Put changes on the server's clock: move every time by the difference between
- * the phone's clock and ours, and date nothing in the future.
+ * the phone's clock and ours, and date nothing in the future, or before 1970.
  */
 export function correctTimes(changes: SyncChange[], sentAt: string, now: number): SyncChange[] {
   const difference = now - Date.parse(sentAt);
@@ -265,7 +265,8 @@ export function correctTimes(changes: SyncChange[], sentAt: string, now: number)
   const offset = Math.abs(difference) < 60_000 ? 0 : Math.floor(difference / 60_000) * 60_000;
   return changes.map((change) => {
     const made = Date.parse(change.at);
-    const at = Math.min(made + offset, now);
+    // Not before 1970: a clock at the far end would give a year Postgres refuses.
+    const at = Math.max(0, Math.min(made + offset, now));
     return at === made ? change : { ...change, at: new Date(at).toISOString() };
   });
 }

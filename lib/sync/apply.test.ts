@@ -469,6 +469,26 @@ test("an edit that loses to a later one elsewhere is reported", async () => {
   assert.deepEqual(out.results[0].replaced, ["tips"]);
 });
 
+// The website changed the sentence of 犬 and renamed the word to 猫, which the phone then added.
+test("a replaced edit is still reported when an added word merges into the edited one", async () => {
+  const db = fakeDb([{ id: accountId, kanji: "猫", sentence: "from the website", field_edits: { sentence: at(9) } }]);
+  const out = await db.apply([edit(accountId, { sentence: ["first", "typed on the phone"] }, 1), add(phoneId, { kanji: "猫" }, 2)]);
+  assert.deepEqual(out.results.map((r) => r.replaced ?? []), [["sentence"], []]);
+});
+
+test("what a merged add loses is reported on it, not on an edit of the account's word", async () => {
+  const db = fakeDb([{ id: accountId, kanji: "猫", tips: "the account's" }]);
+  const out = await db.apply([add(phoneId, { kanji: "猫", tips: "typed with the add" }), edit(accountId, { tips: ["the account's", "typed in the edit"] })]);
+  assert.deepEqual(out.results.map((r) => r.replaced ?? []), [["tips"], []]);
+  assert.equal(db.tables.vocab[0].tips, "typed in the edit");
+});
+
+test("an add tells the database when each folded edit was typed", async () => {
+  const db = fakeDb();
+  await db.apply([add(phoneId, {}, 0), edit(phoneId, { tips: [null, "one"] }, 1), edit(phoneId, { tips: ["one", "two"], english: [null, "dog"] }, 2)]);
+  assert.deepEqual((db.rpc("sync_add_word").p_fields as Row).edit_times, { tips: [at(1), at(2)], english: [at(2)] });
+});
+
 test('an "add" sent again after a lost answer, then an edit: the edit still lands, although the word was there', async () => {
   const db = fakeDb([{ id: phoneId, kanji: "犬" }]);
   const out = await db.apply([add(phoneId), edit(phoneId, { tips: [null, "new"] })]);

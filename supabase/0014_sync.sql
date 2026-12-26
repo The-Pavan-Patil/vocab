@@ -23,6 +23,8 @@ create or replace function public.clean_fields(p jsonb) returns jsonb language s
 
 create or replace function public.touch_vocab() returns trigger language plpgsql set search_path = public as $$
 declare f text; n jsonb := to_jsonb(new); o jsonb; at timestamptz := coalesce(nullif(current_setting('app.edited_at', true), '')::timestamptz, clock_timestamp());
+  -- For text an "add" took from a later edit: when each of those fields was typed, the last time last.
+  typed jsonb := coalesce(nullif(current_setting('app.typed_at', true), '')::jsonb, '{}');
 begin
   if tg_op = 'UPDATE' then o := to_jsonb(old);
     if n - 'changed_at' - 'field_edits' = o - 'changed_at' - 'field_edits' then new.changed_at := old.changed_at; new.field_edits := old.field_edits; return new; end if;
@@ -31,7 +33,7 @@ begin
   -- A new word gets no time per field: the website downloads them with every word. sync_edit_word falls back to created_at.
   if tg_op = 'INSERT' then return new; end if;
   foreach f in array array['kanji','romaji','english','tips','sentence','category','study_as_kanji','kanji_selection'] loop
-    if n->f is distinct from o->f then new.field_edits := new.field_edits || jsonb_build_object(f, at); end if;
+    if n->f is distinct from o->f then new.field_edits := new.field_edits || jsonb_build_object(f, coalesce((typed->f->>-1)::timestamptz, at)); end if;
   end loop; return new;
 end $$;
 drop trigger if exists vocab_touch on public.vocab;
@@ -51,6 +53,7 @@ begin
   p_fields := clean_fields(p_fields);
   perform pg_advisory_xact_lock(hashtextextended('words:' || auth.uid()::text, 0));
   perform set_config('app.edited_at', p_at::text, true);
+  perform set_config('app.typed_at', coalesce(p_fields->'edit_times', '{}')::text, true);
   if exists (select 1 from deleted_words where user_id = auth.uid() and word_id = p_id) then return jsonb_build_object('status','gone'); end if;
   if exists (select 1 from vocab where id = p_id and user_id = auth.uid()) then return jsonb_build_object('status','done','wordId',p_id,'replaced','[]'::jsonb); end if;
   select * into w from vocab where user_id = auth.uid() and kanji = v_kanji order by created_at, id limit 1 for update;
@@ -59,7 +62,8 @@ begin
     foreach f in array array['romaji','english','tips','sentence','category'] loop
       continue when not p_fields ? f or p_fields->>f is not distinct from cur->>f;
       -- Empty here, or filled by this same "add" before its answer was lost: the phone's text goes in.
-      if nullif(cur->>f, '') is null or (w.field_edits->>f)::timestamptz = p_at then fill := fill || jsonb_build_object(f, p_fields->f);
+      if nullif(cur->>f, '') is null or (w.field_edits->>f)::timestamptz = p_at
+        or (w.field_edits->>f)::timestamptz in (select t::timestamptz from jsonb_array_elements_text(p_fields->'edit_times'->f) t) then fill := fill || jsonb_build_object(f, p_fields->f);
       -- Text typed on the phone that isn't kept, so the phone can say so (SYNC-14).
       elsif p_fields->>f is not null and f <> 'category' then v_replaced := v_replaced || to_jsonb(f); end if;
     end loop;
@@ -78,6 +82,7 @@ declare w public.vocab; cur jsonb; f text; c jsonb; apply jsonb := '{}'; replace
 begin
   perform pg_advisory_xact_lock(hashtextextended('words:' || auth.uid()::text, 0));
   perform set_config('app.edited_at', p_at::text, true);
+  perform set_config('app.typed_at', '', true);
   select * into w from vocab where id = p_id and user_id = auth.uid() for update;
   if not found then return jsonb_build_object('status','gone'); end if;
   cur := to_jsonb(w);
