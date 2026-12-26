@@ -67,12 +67,15 @@ the top of [`supabase/0002_auth_rls.sql`](./supabase/0002_auth_rls.sql), and run
 
 ### 5. Enable study decks and scheduling
 In **SQL Editor**, run the remaining migrations in numeric order:
-`0003_srs.sql` through `0013_rls_initplan.sql`. They add the independent word/Kanji schedules,
+`0003_srs.sql` through `0015_delete_account.sql`. They add the independent word/Kanji schedules,
 per-character Smart Kanji cards, curated selections, lossless reconciliation, atomic review
 commits and history, idempotent review retries, safe All Kanjis reading hints, example
-sentences, All Kanji's own schedule, and once-per-query RLS checks. Existing words
+sentences, All Kanji's own schedule, once-per-query RLS checks, what the phone app's sync call
+needs (`0014`), and account deletion (`0015`). Existing words
 enter the flashcard rotation as new cards. How the scheduler works:
 [`docs/spaced-repetition.md`](./docs/spaced-repetition.md).
+On a new Supabase project, also run [`supabase/tests/grants.sql`](./supabase/tests/grants.sql) after
+`0013` and before `0014`: it gives signed-in users access to the earlier tables.
 
 ## Import file format
 The first row may be a header. Recognized column names (case-insensitive, any order):
