@@ -114,5 +114,33 @@ select sync_add_word(:Q, '2026-12-20T10:00:00Z','{"kanji":"紙","tips":"typed la
 select sync_edit_word(:T, '2026-12-24T10:00:00Z','{"tips":{"from":null,"to":"x"}}') \gset t_
 commit;
 select pg_temp.ok('another word''s edit after that add has its own time', (select (field_edits->>'tips')::timestamptz from vocab where id=:T), '2026-12-24T10:00:00Z'::timestamptz);
+-- kanji choices belong to a name. The phone renames offline; the website has since saved another field, and with its form the choices for the old name
+\set U '''10000000-0000-4000-8000-000000000011'''
+insert into vocab (id, kanji) values (:U,'食べ物');
+update vocab set english='food', kanji_selection='["食"]' where id=:U;
+select pg_temp.ok('rename after the website saved choices', sync_edit_word(:U, now()-interval '1 day', '{"kanji":{"from":"食べ物","to":"飲み物"}}')->'replaced', '[]'::jsonb);
+select pg_temp.ok('none fits the new name: all its kanji again', (select kanji||' '||coalesce(kanji_selection::text,'all')||' '||english from vocab where id=:U), '飲み物 all food');
+-- the other way round: the website renames, then the phone's choices for the old name arrive
+\set V '''10000000-0000-4000-8000-000000000012'''
+insert into vocab (id, kanji) values (:V,'夕食');
+update vocab set kanji='夕飯', kanji_selection='["飯"]' where id=:V;
+select pg_temp.ok('choices for another name are replaced', sync_edit_word(:V, now()+interval '1 second', '{"kanji_selection":{"from":null,"to":["食"]}}')->'replaced', '["kanji_selection"]'::jsonb);
+select pg_temp.ok('the word keeps its own choices', (select kanji_selection::text from vocab where id=:V), '["飯"]');
+select pg_temp.ok('choices that partly fit', sync_edit_word(:V, now()+interval '2 seconds', '{"kanji_selection":{"from":["飯"],"to":["夕","食"]}}')->'replaced', '[]'::jsonb);
+select pg_temp.ok('are cut to the name', (select kanji_selection::text from vocab where id=:V), '["夕"]');
+-- choices that come with a rename are for the new name: later ones saved for the old name don't stand against them
+\set Y '''10000000-0000-4000-8000-000000000015'''
+insert into vocab (id, kanji) values (:Y,'食品');
+update vocab set kanji_selection='["食"]' where id=:Y;
+select pg_temp.ok('a rename with its own choices', sync_edit_word(:Y, now()-interval '1 day', '{"kanji":{"from":"食品","to":"飲料"},"kanji_selection":{"from":null,"to":["料"]}}')->'replaced', '[]'::jsonb);
+select pg_temp.ok('has them', (select kanji||' '||kanji_selection::text from vocab where id=:Y), '飲料 ["料"]');
+-- a rename keeps the chosen kanji it still has, and "none chosen" stays none
+\set W '''10000000-0000-4000-8000-000000000013'''
+\set X '''10000000-0000-4000-8000-000000000014'''
+insert into vocab (id, kanji, kanji_selection) values (:W,'食事','["食","事"]'), (:X,'読書','[]');
+select sync_edit_word(:W, now(), '{"kanji":{"from":"食事","to":"食堂"}}') \gset w_
+select sync_edit_word(:X, now(), '{"kanji":{"from":"読書","to":"読本"}}') \gset x2_
+select pg_temp.ok('a rename keeps what still fits', (select kanji_selection::text from vocab where id=:W), '["食"]');
+select pg_temp.ok('none chosen stays none', (select kanji_selection::text from vocab where id=:X), '[]');
 set request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002'; select pg_temp.ok('other user sees nothing', (select count(*)::int from vocab)+(select count(*)::int from deleted_words),0); select pg_temp.ok('other user cannot edit', sync_edit_word(:A, now(),'{"tips":{"from":null,"to":"x"}}')->>'status','gone');
 reset role; delete from auth.users where id='00000000-0000-4000-8000-000000000001'; select pg_temp.ok('account deletion works and leaves nothing', (select count(*)::int from public.vocab)+(select count(*)::int from public.deleted_words),0);
