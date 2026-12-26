@@ -27,6 +27,8 @@ type Outcome = Pick<ChangeResult, "status" | "reason"> & {
   replaced?: WordField[];
 };
 type Add = Extract<SyncChange, { kind: "addWord" }>;
+/** An "add" as it is saved, with when the text it took from later edits was typed, by field. */
+type FoldedAdd = Add["fields"] & { edit_times?: Record<string, string[]> };
 type GradeChange = Extract<SyncChange, { kind: "grade" }>;
 
 /**
@@ -37,16 +39,16 @@ type GradeChange = Extract<SyncChange, { kind: "grade" }>;
  */
 function fold(changes: SyncChange[]) {
   /** The fields each "add" saves, by change id. */
-  const fields = new Map<string, Add["fields"]>();
+  const fields = new Map<string, FoldedAdd>();
   /** Edits whose values an "add" took in. */
   const folded = new Set<string>();
   /** Changes to a word that is added and deleted again: nothing to do for them. */
   const moot = new Set<string>();
-  const open = new Map<string, { add: Add["fields"]; ids: string[] }>();
+  const open = new Map<string, { add: FoldedAdd; ids: string[] }>();
   for (const change of changes) {
     const word = open.get(change.wordId);
     if (change.kind === "addWord") {
-      const own = { ...change.fields };
+      const own: FoldedAdd = { ...change.fields };
       fields.set(change.id, own);
       open.set(change.wordId, { add: own, ids: [change.id] });
     } else if (word && change.kind === "deleteWord") {
@@ -58,6 +60,8 @@ function fold(changes: SyncChange[]) {
         folded.add(change.id);
         for (const [field, edit] of Object.entries(change.fields)) {
           Object.assign(word.add, { [field]: edit.to });
+          // Saved with its field, or an older edit made elsewhere would later replace it.
+          ((word.add.edit_times ??= {})[field] ??= []).push(change.at);
         }
       }
     }
@@ -276,8 +280,10 @@ export async function applyChanges(
 
   // A replaced field is reported on the last change that set it, and on no
   // other: what a later change overwrote was the person's own (SYNC-14).
+  // By the id the request names: an "add" merged into a word speaks only for the
+  // word the phone added, not for the account's, which the request may edit too.
   const lastSetter = new Map<string, number>();
-  const key = (change: SyncChange, field: string) => `${idOf(change.wordId)} ${field}`;
+  const key = (change: SyncChange, field: string) => `${change.wordId} ${field}`;
   changes.forEach((change, i) => {
     if (change.kind !== "addWord" && change.kind !== "editWord") return;
     for (const field of Object.keys(change.fields)) lastSetter.set(key(change, field), i);
