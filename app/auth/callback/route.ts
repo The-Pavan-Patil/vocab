@@ -32,7 +32,12 @@ export async function GET(request: NextRequest) {
 
   const dest = request.nextUrl.clone();
   dest.search = "";
-  if (failed) {
+  if (failed && next === "/delete-account") {
+    // That page has its own sign-in (often a Google or Apple one the person
+    // cancelled), so it says so itself. The path is written out, not from `next`.
+    dest.pathname = "/delete-account";
+    dest.searchParams.set("error", "sign_in");
+  } else if (failed) {
     // Bounce back to sign-in with a flag the page turns into a toast.
     dest.pathname = "/login";
     dest.searchParams.set("error", "auth_link");

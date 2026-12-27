@@ -112,7 +112,7 @@ export const POST = withServerTiming(async function POST(request: Request, { par
     })
     .maybeSingle();
   if (commitError) {
-    const conflict = commitError.code === "40001";
+    const conflict = commitError.code === "PT409";
     return NextResponse.json(
       { error: commitError.message },
       { status: conflict ? 409 : 500 }
