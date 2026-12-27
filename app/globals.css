@@ -200,13 +200,21 @@
    * height utility so the size can't depend on class generation, and min/max
    * pin it against any flex or grid parent that would stretch or shrink it.
    * The rem value rides the root font-size lever above, so the card grows
-   * with the type it holds.
+   * with the type it holds. Shortest on phones, taller from 640 px and again
+   * from 1024 px.
    */
   .study-card {
-    height: 22rem;
-    min-height: 22rem;
-    max-height: 22rem;
+    height: 17rem;
+    min-height: 17rem;
+    max-height: 17rem;
     overflow: hidden;
+  }
+  @media (min-width: 640px) {
+    .study-card {
+      height: 22rem;
+      min-height: 22rem;
+      max-height: 22rem;
+    }
   }
   @media (min-width: 1024px) {
     .study-card {
