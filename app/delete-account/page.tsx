@@ -76,7 +76,7 @@ function RemoveFromApple() {
   return (
     <p>
       Remove the app from your Apple account: on an iPhone, open Settings, tap
-      your name, then “Sign in with Apple”, choose {APP_NAME} and stop using it.
+      your name, then “Sign in with Apple”, choose {APP_NAME} and tap “Delete”.
     </p>
   );
 }

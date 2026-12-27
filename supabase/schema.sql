@@ -1,6 +1,7 @@
 -- Base bootstrap schema. Run this first, then apply 0002_auth_rls.sql through
--- 0013_rls_initplan.sql in numeric order. Those migrations are the source of
--- truth for the authenticated study decks and current schema.
+-- 0015_delete_account.sql in numeric order. Those migrations are the source of
+-- truth for the authenticated study decks and current schema. 0014_sync.sql adds
+-- what the phone app's sync call needs, and 0015 lets people delete their account.
 
 create extension if not exists "pgcrypto"; -- for gen_random_uuid()
 

@@ -91,10 +91,24 @@ begin
     if f in ('romaji','english','tips','sentence','category') then c := jsonb_build_object('from', nullif(trim_word(c->>'from'), ''), 'to', nullif(trim_word(c->>'to'), '')); end if;
     continue when cur->f is not distinct from c->'to';
     if f = 'kanji_selection' and 'kanji' = any(replaced) then replaced := replaced || f;
-    elsif cur->f is not distinct from c->'from' or coalesce((w.field_edits->>f)::timestamptz, w.created_at) < p_at then apply := apply || jsonb_build_object(f, c->'to');
+    -- Choices that come with a rename are for the new name: nothing saved for the old one stands against them.
+    elsif (f = 'kanji_selection' and apply ? 'kanji') or cur->f is not distinct from c->'from' or coalesce((w.field_edits->>f)::timestamptz, w.created_at) < p_at then apply := apply || jsonb_build_object(f, c->'to');
     else replaced := replaced || f; end if;
   end loop;
   if apply ? 'kanji' and exists (select 1 from vocab where user_id = auth.uid() and kanji = apply->>'kanji' and id <> p_id) then return jsonb_build_object('status','refused','reason','duplicate'); end if;
+  -- Kanji choices belong to a name. Choices none of which are in the word were made for another name:
+  -- they aren't taken, and the word keeps its own. Those a rename leaves behind go, as in the website's
+  -- form, and a word left with none has all its kanji again. "None chosen" ([]) stays.
+  if apply ? 'kanji' or apply ? 'kanji_selection' then
+    if jsonb_typeof(apply->'kanji_selection') = 'array' and apply->'kanji_selection' <> '[]'
+      and not exists (select 1 from jsonb_array_elements_text(apply->'kanji_selection') as chosen(ch) where strpos(coalesce(apply->>'kanji', w.kanji), chosen.ch) > 0) then
+      apply := apply - 'kanji_selection'; replaced := replaced || 'kanji_selection'::text;
+    end if;
+    cur := cur || apply;
+    if jsonb_typeof(cur->'kanji_selection') = 'array' and cur->'kanji_selection' <> '[]' then
+      apply := apply || jsonb_build_object('kanji_selection', (select jsonb_agg(chosen.ch) from jsonb_array_elements_text(cur->'kanji_selection') as chosen(ch) where strpos(cur->>'kanji', chosen.ch) > 0));
+    end if;
+  end if;
   if apply <> '{}' then
     update vocab t set kanji=r.kanji, romaji=r.romaji, english=r.english, tips=r.tips, sentence=r.sentence, category=r.category, study_as_kanji=r.study_as_kanji, kanji_selection=r.kanji_selection from jsonb_populate_record(w, apply) r where t.id = p_id;
   end if;
